@@ -1,4 +1,4 @@
-"""Smoke test for the 18-task Phase 4 agent evaluation harness."""
+"""Smoke test for the agent evaluation harness."""
 
 from __future__ import annotations
 

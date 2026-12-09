@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and dependency pin updates that preserve existing contracts.
 - **Dependency Constraints**: Python `3.11`–`3.13`, `cobra>=0.32.1,<0.33`,
   `optlang>=1.9.1,<2.0`, `mcp>=2.3.0,<3.0`, `swiglpk>=5.0.13,<5.1`.
-  MCP 2.3.0 is the directly probed baseline; CI resolves and checks newer 2.x releases.
+  CI covers the supported MCP 2.x dependency range.
 
 ## [Unreleased]
 

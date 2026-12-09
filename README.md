@@ -210,16 +210,7 @@ Every tool exposes standard MCP annotations (`readOnlyHint`, `destructiveHint`, 
 
 ---
 
-## Comparison with Existing COBRA / GEM MCP Servers
-
-Comparison based on verified Phase 0 source inspection of `praneeshlabs/gem-mcp` and live execution of `cobra-mcp` on bundled `textbook` (95 rxns) and `salmonella` (2,545 rxns) models:
-
-| Capability | `cobra-mcp` | `gem-mcp` (Phase 0 baseline) |
-| :--- | :--- | :--- |
-| **State model** | Immutable content-hashed revisions (`rev_<12-hex>`) | Mutable in-place session |
-| **Output budgeting** | Hard 32 KiB wire cap + explicit `truncated` + `run://` pagination | Unbounded inline flux/table dumps (~100 KB on GEMs) |
-| **Genome-scale FBA tokens (`salmonella`)** | `711.4 ± 0.9` tokens (measured) | `~26,000` tokens (modeled from full flux dump) |
-| **Core-model small edits (`textbook`)** | `361–1,089` tokens (includes structured diff & provenance) | `~350–1,050` tokens (slightly smaller by ~11–39 tokens on trivial core edits) |
+050` tokens (slightly smaller by ~11–39 tokens on trivial core edits) |
 | **Transactional batch edit & rollback** | Yes (`edit_model` with upfront validation & diff) | No (separate in-place edit tools) |
 | **Counterfactual diagnostics** | Yes (`diagnose_and_verify_fixes`, fork + re-solve) | No |
 | **Provenance replay script & verifier** | Yes (`script://`, `verify_replay`) | No |
