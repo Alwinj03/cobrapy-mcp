@@ -1,0 +1,84 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cobra-mcp"
+version = "0.1.0"
+description = "Production Model Context Protocol (MCP) server for constraint-based metabolic modeling with COBRApy."
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.11,<3.14"
+license = "LGPL-2.1-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "cobra-mcp contributors" }]
+keywords = [
+    "cobrapy",
+    "mcp",
+    "model-context-protocol",
+    "metabolic-modeling",
+    "fba",
+    "fva",
+    "sbml",
+    "systems-biology",
+    "flux-balance-analysis",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "cobra>=0.32.1,<0.33",
+    "optlang>=1.9.1,<2.0",
+    "swiglpk>=5.0.13,<5.1",
+    "python-libsbml>=5.22.0,<6.0",
+    "lxml>=5.1.1,<6.0",
+    "pydantic>=2.10,<3.0",
+    "mcp>=2.3.0,<3.0",
+    "numpy>=1.26,<3.0",
+    "pandas>=2.0,<3.0",
+    "scipy>=1.12,<2.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Alwinj03/cobrapy-mcp"
+Repository = "https://github.com/Alwinj03/cobrapy-mcp"
+Issues = "https://github.com/Alwinj03/cobrapy-mcp/issues"
+Changelog = "https://github.com/Alwinj03/cobrapy-mcp/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+highs = [
+    "highspy>=1.16.1,<2.0",
+]
+qp = [
+    "osqp>=1.1.3,<2.0",
+    "highspy>=1.16.1,<2.0",
+]
+solvers = [
+    "highspy>=1.16.1,<2.0",
+    "osqp>=1.1.3,<2.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.100",
+    "build>=1.2",
+    "twine>=5.0",
+]
+
+[project.scripts]
+cobra-mcp = "cobra_mcp.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

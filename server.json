@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.alwinj03/cobrapy-mcp",
+  "description": "Production MCP server for constraint-based metabolic modeling with COBRApy: immutable content-hashed revisions, 32 KiB wire-bounded outputs, counterfactual diagnostics, and verified standalone replay scripts.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/Alwinj03/cobrapy-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "cobra-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "COBRA_MCP_WORKSPACE_ROOT",
+          "description": "Optional sandboxed directory root for local SBML/JSON file reads and artifact exports.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "COBRA_MCP_ALLOW_NETWORK",
+          "description": "Set to '1' to opt into HTTPS downloads pinned to https://bigg.ucsd.edu (default: 0).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "COBRA_MCP_STORE_DIR",
+          "description": "Optional directory for zero-pickle canonical JSON persistence of revisions and runs.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "COBRA_MCP_LOG_LEVEL",
+          "description": "Structured stderr logging level (DEBUG, INFO, WARNING, ERROR). Default: INFO.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

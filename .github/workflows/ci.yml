@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-matrix:
+    name: ${{ matrix.os }} / py${{ matrix.python-version }} / cobra-${{ matrix.cobra-spec }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        cobra-spec: ["min", "max"]
+        exclude:
+          # Test min+max on Linux py3.12; test default max on other combinations to keep CI fast
+          - os: macos-latest
+            cobra-spec: min
+          - os: windows-latest
+            cobra-spec: min
+          - os: ubuntu-latest
+            python-version: "3.11"
+            cobra-spec: min
+          - os: ubuntu-latest
+            python-version: "3.13"
+            cobra-spec: min
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package & dev dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          if [ "${{ matrix.cobra-spec }}" = "min" ]; then
+            pip install "cobra==0.32.1" -e ".[dev]"
+          else
+            pip install -e ".[dev]"
+          fi
+
+      - name: Verify swiglpk & cobra versions
+        run: python -c "import cobra, swiglpk, mcp; print('cobra:', cobra.__version__, 'swiglpk:', swiglpk.__version__)"
+
+      - name: Run pytest suite
+        run: pytest -v --cov=cobra_mcp -m "not network"
+
+  build-and-wheel-install:
+    name: Build sdist/wheel, twine check & clean-venv install
+    runs-on: ubuntu-latest
+    needs: test-matrix
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+
+      - name: Clean-venv install & CLI/stdio smoke test from built wheel
+        shell: bash
+        run: |
+          python -m venv /tmp/clean-wheel-venv
+          /tmp/clean-wheel-venv/bin/pip install dist/cobra_mcp-*.whl
+          cd /tmp
+          /tmp/clean-wheel-venv/bin/python -c "import cobra_mcp; print(cobra_mcp.__file__); assert 'site-packages' in cobra_mcp.__file__"
+          /tmp/clean-wheel-venv/bin/cobra-mcp --help
+          /tmp/clean-wheel-venv/bin/python -m cobra_mcp --help
