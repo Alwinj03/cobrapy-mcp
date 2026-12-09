@@ -27,7 +27,7 @@ def _emit_lineage_function(fn_name: str, lineage: list[RevisionEntry]) -> list[s
     root = lineage[0]
     lines: list[str] = [
         f"def {fn_name}() -> cobra.Model:",
-        f'    """Reconstruct revision {lineage[-1].revision_id} (root={root.revision_id}, source={root.source})."""',
+        f'    """Reconstruct revision {lineage[-1].revision_id} from its stored lineage."""',
     ]
     if root.source.startswith("bundled:"):
         bname = root.source.split(":", 1)[1]
@@ -40,8 +40,9 @@ def _emit_lineage_function(fn_name: str, lineage: list[RevisionEntry]) -> list[s
 
     for step_idx, entry in enumerate(lineage[1:], 1):
         op = entry.op_record
-        comment = op.get("comment") or f"Step {step_idx}: edit_model -> {entry.revision_id}"
-        lines.append(f"    # {comment}")
+        # User-provided edit comments are metadata, never executable source. Keep generated
+        # comments static so newlines or quotes in a comment cannot escape into Python code.
+        lines.append(f"    # Apply recorded edit step {step_idx}")
         if op.get("remove_reactions"):
             lines.append(f"    model.remove_reactions([model.reactions.get_by_id(rid) for rid in {op['remove_reactions']!r}])")
         for add_spec in op.get("add_reactions") or []:

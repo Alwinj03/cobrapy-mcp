@@ -128,6 +128,27 @@ async def test_diagnostics_resource_paginates_valid_json_under_32kib(
     assert parsed["next_uri"] is not None and f"run://{run.run_id}/diagnostics?offset=" in parsed["next_uri"]
 
 
+@pytest.mark.asyncio
+async def test_replay_comment_cannot_inject_python_into_subprocess(
+    app_state: AppState, tmp_path: Path
+) -> None:
+    rev0 = (await app_state.load_bundled("textbook"))["revision_id"]
+    marker = tmp_path / "replay_injection_executed.txt"
+    payload = f"\nopen({str(marker)!r}, 'w', encoding='utf-8').write('executed')\n#"
+    model = app_state.revisions.get(rev0).model
+    reaction = model.reactions[0]
+    edited = app_state.edit_model(
+        rev0,
+        bounds=[{"reaction_id": reaction.id, "lower_bound": float(reaction.lower_bound)}],
+        comment=payload,
+    )
+
+    result = await app_state.verify_replay(edited["revision_id"])
+
+    assert result["verified"] is True
+    assert marker.exists() is False
+
+
 # ---- 5-stage XML security pipeline (XXE positive control, DTD, entity bomb, gzip bomb, UTF-16) ----
 
 
