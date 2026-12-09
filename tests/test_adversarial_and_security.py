@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -98,17 +99,32 @@ def test_bigg_redirect_handler_blocks_off_host_and_http_downgrade() -> None:
     assert allowed is not None and allowed.full_url == "https://bigg.ucsd.edu/static/models/iJO1366.xml.gz"
 
 
-def test_colons_are_rejected_only_for_windows_ads(tmp_path: Path) -> None:
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permits colons in filenames")
+def test_colons_are_accepted_as_posix_filename_characters(tmp_path: Path) -> None:
     from cobra_mcp.security.path_guard import resolve_in_workspace
 
     path = "model:v2.xml"
-    if os.name == "nt":
-        with pytest.raises(CobraMCPError) as exc:
-            resolve_in_workspace(path, [tmp_path], must_exist=False)
-        assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
-    else:
-        resolved = resolve_in_workspace(path, [tmp_path], must_exist=False)
-        assert resolved == tmp_path / path
+    resolved = resolve_in_workspace(path, [tmp_path], must_exist=False)
+    assert resolved == tmp_path / path
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ADS syntax is Windows-specific")
+def test_windows_ads_is_rejected(tmp_path: Path) -> None:
+    from cobra_mcp.security.path_guard import resolve_in_workspace
+
+    with pytest.raises(CobraMCPError) as exc:
+        resolve_in_workspace("model.xml:stream", [tmp_path], must_exist=False)
+    assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Reserved device names are Windows-specific")
+@pytest.mark.parametrize("name", ["CON.xml", "NUL", "LPT1.txt"])
+def test_windows_reserved_device_names_are_rejected(tmp_path: Path, name: str) -> None:
+    from cobra_mcp.security.path_guard import resolve_in_workspace
+
+    with pytest.raises(CobraMCPError) as exc:
+        resolve_in_workspace(name, [tmp_path], must_exist=False)
+    assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
 
 
 def test_windows_style_parent_traversal_is_rejected_on_every_platform(tmp_path: Path) -> None:
@@ -117,6 +133,14 @@ def test_windows_style_parent_traversal_is_rejected_on_every_platform(tmp_path: 
     with pytest.raises(CobraMCPError) as exc:
         resolve_in_workspace("..\\secret.xml", [tmp_path])
     assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
+
+
+def test_backslash_in_non_traversal_filename_is_allowed_on_posix(tmp_path: Path) -> None:
+    if os.name == "nt":
+        pytest.skip("Backslash is the Windows path separator")
+    from cobra_mcp.security.path_guard import resolve_in_workspace
+
+    assert resolve_in_workspace("a\\b.xml", [tmp_path], must_exist=False) == tmp_path / "a\\b.xml"
 
 
 @pytest.mark.asyncio

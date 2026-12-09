@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from cobra_mcp.config import RuntimeConfig
+from cobra_mcp.errors import CobraMCPError, ErrorCode
 from cobra_mcp.executor import in_process, router
 from cobra_mcp.executor.worker_pool import WorkerPool, _WorkerHandle
 
@@ -82,6 +83,52 @@ def test_worker_pool_queues_calls_when_single_worker_is_busy(monkeypatch: pytest
     asyncio.run(scenario())
 
 
+def test_worker_queue_wait_is_bounded_by_timeout() -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=1)
+        proc = _Process()
+        busy_handle = _WorkerHandle(proc=proc, busy=True)  # type: ignore[arg-type]
+        pool._workers.append(busy_handle)
+        await pool._worker_slots.acquire()
+
+        with pytest.raises(CobraMCPError) as exc:
+            await pool.run_op(
+                revision_id="rev",
+                model_json="{}",
+                op="run_fba",
+                params={},
+                timeout_s=0.02,
+            )
+        assert exc.value.code == ErrorCode.SOLVER_TIMEOUT
+        assert exc.value.details["phase"] == "queue_wait"
+        assert busy_handle.busy is True
+        pool._worker_slots.release()
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_worker_waiter_does_not_consume_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=1)
+        handle = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+        monkeypatch.setattr(pool, "_spawn_worker", lambda: handle)
+        await pool._worker_slots.acquire()
+        waiter = asyncio.create_task(pool._acquire_worker("rev", timeout_s=10.0))
+        await asyncio.sleep(0)
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        pool._worker_slots.release()
+
+        handle = await asyncio.wait_for(pool._acquire_worker("rev", timeout_s=0.5), timeout=1.0)
+        assert handle.busy
+        await pool._release_worker(handle, healthy=True)
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
 def test_worker_cancellation_propagates_and_worker_is_reaped(monkeypatch: pytest.MonkeyPatch) -> None:
     async def scenario() -> None:
         pool = WorkerPool(pool_size=1)
@@ -128,6 +175,25 @@ def test_default_fba_uses_fast_lane(monkeypatch: pytest.MonkeyPatch) -> None:
 
         assert result["objective_value"] == 1.0
         run_fast.assert_awaited_once()
+        executor.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_large_model_default_fba_keeps_worker_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        config = RuntimeConfig()
+        lock = asyncio.Lock()
+        revision_store = SimpleNamespace(get_async_lock=lambda _revision_id: lock)
+        executor = router.HybridExecutor(config, revision_store)  # type: ignore[arg-type]
+        run_worker = AsyncMock(return_value={"objective_value": 1.0})
+        monkeypatch.setattr(executor._pool, "run_op", run_worker)
+        entry = SimpleNamespace(revision_id="large", entity_count=config.in_process_entity_limit + 1, model_json="{}")
+
+        await executor.execute(entry, op="run_fba", params={}, timeout_s=30.0)
+
+        assert run_worker.await_args.kwargs["timeout_s"] == 30.0
+        assert run_worker.await_args.kwargs["params"]["timeout_s"] == 30.0
         executor.shutdown()
 
     asyncio.run(scenario())

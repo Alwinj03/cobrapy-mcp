@@ -67,6 +67,6 @@ This audit intentionally attacks `cobra-mcp` v0.1.0 across **technical, security
 - Path validation rejects parent traversal written with either slash style on every OS. ADS and reserved-device checks run only on Windows; path portability tests cover both rules.
 - Worker cleanup checks the post-`wait()` `poll()` result and reports an unreaped process instead of asserting an expression that is always true.
 - The `[highs]` extra now installs both `highspy` and `osqp`, matching the verified COBRApy `hybrid` interface. Optional HiGHS and quadratic MOMA tests run in a dedicated CI job.
-- The MCP SDK constraint is narrowed to `>=2.3.0,<2.4.0` until CI validates a later minor API line.
+- The MCP SDK dependency accepts `>=2.3.0,<3.0`; later 2.x API compatibility remains subject to the CI matrix.
 
-**Local verification note:** Python compilation, TOML parsing, test collection (50 tests), three synchronous regression checks, and direct HiGHS FBA + quadratic MOMA checks passed. The new async queue/cancellation tests were collected but could not be executed in the current Windows shell because asyncio loop initialization hangs under its loopback restriction; the CI matrix must run these async regressions on an unrestricted runner.
+**Local verification note:** Python compilation and TOML parsing passed. The full suite collects 58 tests; the targeted executor/security selection collected 28. Six synchronous path/reap checks passed and two Windows-only checks were skipped on this host. Async queue/cancellation tests were collected but could not be executed in the current Windows shell because asyncio loop initialization hangs under its loopback restriction; the CI matrix must run these async regressions on an unrestricted runner.

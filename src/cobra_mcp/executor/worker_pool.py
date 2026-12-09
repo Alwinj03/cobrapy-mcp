@@ -37,7 +37,7 @@ class WorkerPool:
         self._max_models_per_worker = max_models_per_worker
         self._workers: list[_WorkerHandle] = []
         self._pool_lock = asyncio.Lock()
-        self._pool_available = asyncio.Event()
+        self._worker_slots = asyncio.Semaphore(self._pool_size)
         self._closed = False
 
     def _spawn_worker(self) -> _WorkerHandle:
@@ -70,46 +70,55 @@ class WorkerPool:
             logger.critical("Worker pid=%s is still running after kill and wait.", proc.pid)
         return reaped
 
-    async def _acquire_worker(self, revision_id: str) -> _WorkerHandle:
-        while True:
+    async def _acquire_worker(self, revision_id: str, *, timeout_s: float) -> _WorkerHandle:
+        """Queue for capacity without holding the pool lock; timeout includes queue time."""
+        try:
+            await asyncio.wait_for(self._worker_slots.acquire(), timeout=max(0.0, timeout_s))
+        except TimeoutError as exc:
+            raise CobraMCPError(
+                ErrorCode.SOLVER_TIMEOUT,
+                "Timed out waiting for worker capacity.",
+                details={"phase": "queue_wait", "timeout_s": timeout_s},
+            ) from exc
+
+        try:
             async with self._pool_lock:
                 if self._closed:
                     raise CobraMCPError(ErrorCode.EXECUTION_WORKER_CRASHED, "WorkerPool is shut down.")
                 self._workers = [w for w in self._workers if w.is_alive()]
 
-                # Prefer idle workers with this revision already cached.
-                for worker in self._workers:
-                    if not worker.busy and revision_id in worker.cached_revisions:
-                        worker.busy = True
-                        return worker
-                for worker in self._workers:
-                    if not worker.busy:
-                        worker.busy = True
-                        return worker
-                if len(self._workers) < self._pool_size:
-                    try:
-                        worker = self._spawn_worker()
-                    except Exception:
-                        self._pool_available.set()
-                        raise
-                    worker.busy = True
+                # A semaphore permit guarantees an idle slot or room to spawn.
+                worker = next(
+                    (w for w in self._workers if not w.busy and revision_id in w.cached_revisions),
+                    None,
+                )
+                if worker is None:
+                    worker = next((w for w in self._workers if not w.busy), None)
+                if worker is None:
+                    if len(self._workers) >= self._pool_size:
+                        raise RuntimeError("Worker semaphore and pool state diverged.")
+                    worker = self._spawn_worker()
                     self._workers.append(worker)
-                    return worker
-
-                # Clear while holding the same lock used by _release_worker so a
-                # release cannot be lost between checking capacity and waiting.
-                self._pool_available.clear()
-            await self._pool_available.wait()
+                worker.busy = True
+                return worker
+        except BaseException:
+            self._worker_slots.release()
+            raise
 
     async def _release_worker(self, handle: _WorkerHandle, *, healthy: bool) -> None:
-        async with self._pool_lock:
+        try:
             if not healthy:
-                self._kill_worker(handle)
-                if handle in self._workers:
-                    self._workers.remove(handle)
+                async with self._pool_lock:
+                    if handle in self._workers:
+                        self._workers.remove(handle)
+                # Process.wait(timeout=...) is blocking; keep it off the event loop.
+                await asyncio.to_thread(self._kill_worker, handle)
             else:
-                handle.busy = False
-            self._pool_available.set()
+                async with self._pool_lock:
+                    if handle in self._workers:
+                        handle.busy = False
+        finally:
+            self._worker_slots.release()
 
     async def _send_and_read(
         self,
@@ -164,15 +173,20 @@ class WorkerPool:
         progress_cb: AsyncProgressCallback = None,
     ) -> dict[str, Any]:
         """Submit an operation to a worker with two-stage timeout and MCP cancellation handling."""
-        handle = await self._acquire_worker(revision_id)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, float(timeout_s))
+        handle = await self._acquire_worker(revision_id, timeout_s=timeout_s)
         healthy = True
         try:
             # Ensure revision is cached in worker
             if revision_id not in handle.cached_revisions:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise TimeoutError("Operation deadline expired while queued for worker capacity")
                 load_resp = await self._send_and_read(
                     handle,
                     {"type": "load_revision", "job_id": uuid.uuid4().hex[:8], "revision_id": revision_id, "model_json": model_json},
-                    hard_deadline_s=30.0,
+                    hard_deadline_s=remaining,
                 )
                 if load_resp.get("type") != "revision_ready":
                     healthy = False
@@ -183,10 +197,15 @@ class WorkerPool:
                 handle.cached_revisions.append(revision_id)
 
             # Stage-2 hard-kill deadline incorporates verified ~2x GLPK tm_lim headroom
-            hard_deadline = max(2.5 * float(timeout_s) + 2.0, float(timeout_s) + 5.0)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise TimeoutError("Operation deadline expired before worker execution")
+            effective_params = {**params, "timeout_s": remaining}
+            # Stage-2 gets bounded cleanup headroom after the caller's solver deadline.
+            hard_deadline = max(2.5 * remaining + 2.0, remaining + 5.0)
             resp = await self._send_and_read(
                 handle,
-                {"type": "run_op", "job_id": uuid.uuid4().hex[:8], "revision_id": revision_id, "op": op, "params": params},
+                {"type": "run_op", "job_id": uuid.uuid4().hex[:8], "revision_id": revision_id, "op": op, "params": effective_params},
                 hard_deadline_s=hard_deadline,
                 progress_cb=progress_cb,
             )
@@ -226,12 +245,30 @@ class WorkerPool:
                 f"Worker process terminated unexpectedly during {op!r}.",
             ) from exc
         finally:
-            await self._release_worker(handle, healthy=healthy)
+            cleanup = asyncio.create_task(self._release_worker(handle, healthy=healthy))
+            cleanup_interrupted = False
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    # Keep waiting through repeated caller cancellations. The
+                    # pool slot is returned only after the worker is safe.
+                    cleanup_interrupted = True
+            if cleanup_interrupted:
+                # Surface cancellation after mandatory cleanup has completed.
+                raise asyncio.CancelledError
+            cleanup.result()
 
     def shutdown_sync(self) -> None:
         """Terminate and reap all worker processes cleanly on server shutdown."""
         self._closed = True
-        self._pool_available.set()
         for w in list(self._workers):
             self._kill_worker(w)
         self._workers.clear()
+
+    async def shutdown(self) -> None:
+        """Async shutdown variant that keeps process waits off the event loop."""
+        self._closed = True
+        workers = list(self._workers)
+        self._workers.clear()
+        await asyncio.gather(*(asyncio.to_thread(self._kill_worker, w) for w in workers))

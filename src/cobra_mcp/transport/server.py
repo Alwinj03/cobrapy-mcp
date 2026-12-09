@@ -31,7 +31,7 @@ def create_server(config: Optional[RuntimeConfig] = None) -> tuple[MCPServer, Ap
             yield {"state": state}
         finally:
             logger.info("cobra-mcp shutting down worker pool...")
-            state.shutdown()
+            await state.shutdown_async()
             logger.info("cobra-mcp shutdown complete.")
 
     atexit.register(state.shutdown)

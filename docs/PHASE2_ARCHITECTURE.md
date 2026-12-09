@@ -531,7 +531,7 @@ Inspected directly in `optlang.scipy_interface` (`optlang==1.9.1`, `scipy==1.17.
 | **`python-libsbml`** | `5.22.0` | `>=5.22.0,<6.0` | Used in Stage 5 after `lxml` guard |
 | **`lxml`** | `5.1.1` | `>=5.1.1,<6.0` | Required for Stage 4 `XMLParser(resolve_entities=False, recover=False)` |
 | **`pydantic`** | `2.14.4` | `>=2.10,<3.0` | `2.14.4` verified compatible with `mcp==2.3.0` in `.venv` |
-| **`mcp` / `mcp-types`** | `2.3.0` / `2.3.0` | `>=2.3.0,<2.4.0` | Keep the implementation within the verified 2.3 API line; expand only after CI validates a later minor line. |
+| **`mcp` / `mcp-types`** | `2.3.0` / `2.3.0` | Package supports `>=2.3.0,<3.0`; 2.3.0 is the empirically verified baseline, with the CI matrix checking later 2.x releases. |
 | **`osqp` (`[qp]`)** | `1.1.3` | `>=1.1.3,<2.0` | Must pair with `highspy` |
 | **`highspy` (`[highs]`, `[qp]`)** | `1.16.1` | `>=1.16.1,<2.0` | Required for `optlang.hybrid_interface` |
 

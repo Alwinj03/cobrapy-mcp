@@ -52,6 +52,9 @@ class AppState:
     def shutdown(self) -> None:
         self.executor.shutdown()
 
+    async def shutdown_async(self) -> None:
+        await self.executor.shutdown_async()
+
     # ---- Lifecycle & I/O ----
 
     async def load_bundled(self, model_name: str, *, solver: str = "glpk") -> dict[str, Any]:

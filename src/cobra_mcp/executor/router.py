@@ -59,3 +59,6 @@ class HybridExecutor:
 
     def shutdown(self) -> None:
         self._pool.shutdown_sync()
+
+    async def shutdown_async(self) -> None:
+        await self._pool.shutdown()
