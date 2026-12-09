@@ -56,7 +56,8 @@ class RuntimeConfig:
     max_models_per_worker: int = 8
     max_entities_per_worker: int = 40_000
     in_process_entity_limit: int = 5_000
-    in_process_timeout_limit_s: float = 5.0
+    # Small-model FBA uses the fast lane with the public default timeout.
+    in_process_timeout_limit_s: float = 30.0
 
     # HTTP transport settings
     http_host: str = "127.0.0.1"

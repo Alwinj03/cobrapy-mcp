@@ -36,7 +36,7 @@ All 12 architectural decisions (including all original Phase 1/2 requirements) a
    - `optlang==1.9.1` metadata declares `Provides-Extra: ['development']` only (no `[qp]` extra exists).
    - Installing `osqp==1.1.3` **without** `highspy` fails `cobra.flux_analysis.moma(..., linear=False)` with `cobra.exceptions.SolverNotFound: No QP-capable solver found.`.
    - Pairing `osqp==1.1.3` + `highspy==1.16.1` activates `optlang.hybrid_interface` (`'hybrid'`), allowing quadratic MOMA (`linear=False`) to solve to `status="optimal"` (`obj=2633.840793`, `Biomass_Ecoli_core=0.208027`) and restore `'glpk'` cleanly on context exit.
-   - **Design Impact:** `cobra-mcp[qp]` MUST specify `osqp>=1.1.3` **and** `highspy>=1.16.1` directly in `pyproject.toml` (never `optlang[qp]`), and `run_moma_or_room` raises `SOLVER_QP_UNAVAILABLE` when `linear=False` is requested without `hybrid`/`gurobi`/`cplex`.
+   - **Design Impact:** `cobra-mcp[qp]` specifies `osqp>=1.1.3` **and** `highspy>=1.16.1` directly in `pyproject.toml` (never `optlang[qp]`). The `[highs]` extra includes both because the verified COBRApy integration exposes HiGHS through its `hybrid` interface. `run_moma_or_room` raises `SOLVER_QP_UNAVAILABLE` when `linear=False` is requested without `hybrid`/`gurobi`/`cplex`.
 3. **`mcp==2.3.0` API Breaking Changes & Dual `CallToolResult` Serialization (`probe_2_osqp_moma.py`):**
    - `mcp.server.fastmcp` does **not** exist in `mcp==2.3.0` (`ModuleNotFoundError`); renamed to `mcp.server.mcpserver.MCPServer`.
    - `MCPServer.call_tool()` emits **both** `content: [TextContent(...)]` and `structuredContent: {...}` in `CallToolResult`, doubling JSON payload bytes on the wire.
@@ -308,8 +308,8 @@ cobra==0.32.1, lxml==5.1.1, optlang==1.9.1, pydantic==2.14.4, python-libsbml==5.
 
 ## 4. Open Questions (For Phase 3 User Sign-Off)
 
-1. **`[qp]` Extra Packaging (`osqp` + `highspy`):** Since `optlang==1.9.1` has no `[qp]` extra and `moma(linear=False)` requires both `osqp` and `highspy`, do you approve defining `cobra-mcp[qp] = ["osqp>=1.1.3", "highspy>=1.16.1"]` and `cobra-mcp[highs] = ["highspy>=1.16.1"]` in Phase 3 `pyproject.toml`, or should `highspy` be promoted into default core dependencies?
-2. **`mcp>=2.3.0` (`MCPServer`) Baseline:** Do you approve targeting `mcp>=2.3.0,<3.0` (`MCPServer`) exclusively (rather than adding legacy `mcp<2` `FastMCP` compatibility shims)?
+1. **`[qp]` and `[highs]` Extra Packaging (Resolved):** `optlang==1.9.1` has no `[qp]` extra; both extras include `osqp` and `highspy` as required by the verified COBRApy `hybrid` interface. Core dependencies remain solver-minimal.
+2. **`mcp>=2.3.0` (`MCPServer`) Baseline:** Do you approve targeting `mcp>=2.3.0,<2.4.0` (`MCPServer`) exclusively (rather than adding legacy `mcp<2` `FastMCP` compatibility shims)?
 3. **Default Worker Pool & Store Limits:** Are the proposed Phase 3 defaults (`worker_pool_size = min(4, max(1, cpu_count - 1))`, `max_models_per_worker = 8`, `RunStore` `max_runs = 256` / `256 MiB` / `1h` TTL, optional `--store-dir` `max_disk_bytes = 512 MiB`) appropriate?
 4. **Workspace Root CLI / Env Flag:** When an MCP client does not advertise the `roots` capability, should `cobra-mcp` support both `--workspace-root <dir>` CLI flag and `COBRA_MCP_WORKSPACE_ROOT` env var (failing closed with `SECURITY_WORKSPACE_DISABLED` when neither is set)?
 5. **Phase 2 Gate Approval:** Do you approve the revised 20-tool surface (single atomic `edit_model`, inline `load_model_from_string`, `run_flux_sampling`, `run_model_qc`, `compare_flux_runs`, 0 gap-filling tools), 14 `model://`/`run://`/`script://` resources, 5 guided prompts, and layered architecture to proceed into Phase 3 implementation?

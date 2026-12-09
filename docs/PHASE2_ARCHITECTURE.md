@@ -507,7 +507,7 @@ Inspected directly in `optlang.scipy_interface` (`optlang==1.9.1`, `scipy==1.17.
 
 | Extra / Option | Exact Dependencies (`pyproject.toml`) | Empirical Findings (`probe_2_osqp_moma.py`) |
 |---|---|---|
-| `[highs]` | `highspy>=1.16.1` | Registers `HIGHS` in `optlang.available_solvers`; significantly faster LP/MILP option on large GEMs (`ASSUMED` speedup, `VERIFIED` registration). |
+| `[highs]` | `highspy>=1.16.1` AND `osqp>=1.1.3` | Registers COBRApy's `hybrid` interface backed by HiGHS; OSQP is included because the verified COBRApy/optlang integration exposes HiGHS through that combined interface. |
 | `[qp]` | **`osqp>=1.1.3` AND `highspy>=1.16.1`** (MUST NOT depend on `optlang[qp]`) | `optlang==1.9.1` metadata lists `Provides-Extra: ['development']` ONLY (`pip install "optlang[qp]"` emits warning and installs nothing extra). Installing `osqp` alone leaves `HIGHS=False`, so `cobra.flux_analysis.moma(..., linear=False)` raises `cobra.exceptions.SolverNotFound: No QP-capable solver found.` When **both** `osqp==1.1.3` and `highspy==1.16.1` are present, `optlang` activates `optlang.hybrid_interface` (`'hybrid'`), and `moma(linear=False)` solves to `status='optimal'` (`obj=2633.840793`, `Biomass_Ecoli_core=0.208027`) and cleanly restores `'glpk'` on context exit. |
 | Commercial (`gurobi`, `cplex`) | **Documentation-only** (not bundled in `pyproject.toml`) | `optlang` supports `gurobi` (`gurobipy`) and `cplex` (`cplex`) when user-licensed packages are installed into the same environment. `cobra-mcp` detects them via `optlang.available_solvers` and routes them through the worker pool with Stage-2 hard-kill protection. |
 
@@ -531,7 +531,7 @@ Inspected directly in `optlang.scipy_interface` (`optlang==1.9.1`, `scipy==1.17.
 | **`python-libsbml`** | `5.22.0` | `>=5.22.0,<6.0` | Used in Stage 5 after `lxml` guard |
 | **`lxml`** | `5.1.1` | `>=5.1.1,<6.0` | Required for Stage 4 `XMLParser(resolve_entities=False, recover=False)` |
 | **`pydantic`** | `2.14.4` | `>=2.10,<3.0` | `2.14.4` verified compatible with `mcp==2.3.0` in `.venv` |
-| **`mcp` / `mcp-types`** | `2.3.0` / `2.3.0` | `>=2.3.0,<3.0` | Major `2.x` breaking changes from `1.x` (`FastMCP` removed; see §7.2) |
+| **`mcp` / `mcp-types`** | `2.3.0` / `2.3.0` | `>=2.3.0,<2.4.0` | Keep the implementation within the verified 2.3 API line; expand only after CI validates a later minor line. |
 | **`osqp` (`[qp]`)** | `1.1.3` | `>=1.1.3,<2.0` | Must pair with `highspy` |
 | **`highspy` (`[highs]`, `[qp]`)** | `1.16.1` | `>=1.16.1,<2.0` | Required for `optlang.hybrid_interface` |
 

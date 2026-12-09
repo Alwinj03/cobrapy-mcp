@@ -107,7 +107,7 @@ DEFAULT_HINTS: dict[ErrorCode, str] = {
     ErrorCode.EXECUTION_CANCELLED: "Operation was cancelled by client request; re-submit if needed.",
     ErrorCode.EXECUTION_WORKER_KILLED: "Retry with higher timeout_s or smaller batch size.",
     ErrorCode.EXECUTION_WORKER_CRASHED: "Retry operation; worker pool automatically respawns a clean worker.",
-    ErrorCode.EXECUTION_CONCURRENCY_LIMIT: "Worker pool queue saturated; retry after brief backoff.",
+    ErrorCode.EXECUTION_CONCURRENCY_LIMIT: "The worker queue is full; retry after an active solve completes.",
     ErrorCode.RESOURCE_RUN_NOT_FOUND: "Re-run the analysis tool to obtain a fresh run_id.",
     ErrorCode.RESOURCE_RUN_EXPIRED: "Run artifact was evicted by FIFO/TTL policy; re-run the analysis tool.",
     ErrorCode.RESOURCE_OFFSET_OUT_OF_RANGE: "Request offset < total_count and a valid positive limit.",

@@ -59,3 +59,14 @@ This audit intentionally attacks `cobra-mcp` v0.1.0 across **technical, security
 3. **Heuristic counterfactual diagnostics:** Does not compute exact MILP IIS for multi-constraint coupled infeasibilities.
 4. **Solver & platform constraints:** `swiglpk` is GPL-3.0-or-later and depends on upstream wheel availability for future Python versions; quadratic MOMA requires installing `[qp]` (`osqp` + `highspy`); Windows hosts must permit `127.0.0.1` loopback TCP for Python 3.12 `asyncio`.
 5. **Competitor benchmark caveat:** `cobra-mcp` metrics in [run_agent_eval.py](file:///c:/Users/Alwin/Downloads/New%20folder/cobrapy-mcp/evals/run_agent_eval.py) are measured live (90/90 runs), whereas `gem-mcp` comparison numbers are modeled from Phase 0 source inspection rather than live execution.
+
+## Follow-up Fixes
+
+- Worker-pool requests now wait for a worker slot; a single-slot queue regression test covers four simultaneous submissions.
+- Default small-model FBA now qualifies for the in-process lane. Worker and in-process cancellation re-raise `asyncio.CancelledError`; tests cover both paths.
+- Path validation rejects parent traversal written with either slash style on every OS. ADS and reserved-device checks run only on Windows; path portability tests cover both rules.
+- Worker cleanup checks the post-`wait()` `poll()` result and reports an unreaped process instead of asserting an expression that is always true.
+- The `[highs]` extra now installs both `highspy` and `osqp`, matching the verified COBRApy `hybrid` interface. Optional HiGHS and quadratic MOMA tests run in a dedicated CI job.
+- The MCP SDK constraint is narrowed to `>=2.3.0,<2.4.0` until CI validates a later minor API line.
+
+**Local verification note:** Python compilation, TOML parsing, test collection (50 tests), three synchronous regression checks, and direct HiGHS FBA + quadratic MOMA checks passed. The new async queue/cancellation tests were collected but could not be executed in the current Windows shell because asyncio loop initialization hangs under its loopback restriction; the CI matrix must run these async regressions on an unrestricted runner.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from cobra_mcp.errors import CobraMCPError, ErrorCode
 from cobra_mcp.store.revision_store import RevisionEntry
 
 
@@ -31,8 +30,7 @@ async def run_in_process_fba(
                 solver=solver,
                 timeout_s=timeout_s,
             )
-    except asyncio.CancelledError as exc:
-        raise CobraMCPError(
-            ErrorCode.EXECUTION_CANCELLED,
-            "In-process FBA was cancelled.",
-        ) from exc
+    except asyncio.CancelledError:
+        # Preserve asyncio semantics for gather/TaskGroup and caller cancellation.
+        # The solver thread is bounded by timeout_s and cannot be force-stopped safely.
+        raise

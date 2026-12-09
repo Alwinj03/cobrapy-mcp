@@ -24,20 +24,25 @@ def _check_raw_path_safety(raw: str) -> None:
             ErrorCode.SECURITY_PATH_TRAVERSAL,
             f"UNC or device paths are forbidden: {raw!r}",
         )
-    # Reject Windows Alternate Data Streams (e.g., file.xml:stream) beyond drive letter C:\
-    check_part = raw[2:] if (len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha()) else raw
-    if ":" in check_part:
-        raise CobraMCPError(
-            ErrorCode.SECURITY_PATH_TRAVERSAL,
-            f"Alternate data streams or colons in path are forbidden: {raw!r}",
-        )
-    # Check each path segment for Windows reserved device names
-    for part in Path(raw).parts:
-        if _WINDOWS_RESERVED_RE.match(part):
+    # Treat both separator spellings as separators for traversal detection so a
+    # Windows-style '..\\' path cannot evade checks when the server runs on POSIX.
+    if any(part == ".." for part in raw.replace("\\", "/").split("/")):
+        raise CobraMCPError(ErrorCode.SECURITY_PATH_TRAVERSAL, f"Parent traversal is forbidden: {raw!r}")
+
+    if os.name == "nt":
+        # Alternate data streams and reserved device names are Windows-specific.
+        check_part = raw[2:] if (len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha()) else raw
+        if ":" in check_part:
             raise CobraMCPError(
                 ErrorCode.SECURITY_PATH_TRAVERSAL,
-                f"Reserved device filename is forbidden: {part!r}",
+                f"Alternate data streams are forbidden: {raw!r}",
             )
+        for part in Path(raw).parts:
+            if _WINDOWS_RESERVED_RE.match(part):
+                raise CobraMCPError(
+                    ErrorCode.SECURITY_PATH_TRAVERSAL,
+                    f"Reserved device filename is forbidden: {part!r}",
+                )
 
 
 def resolve_in_workspace(

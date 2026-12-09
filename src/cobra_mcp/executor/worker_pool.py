@@ -37,6 +37,7 @@ class WorkerPool:
         self._max_models_per_worker = max_models_per_worker
         self._workers: list[_WorkerHandle] = []
         self._pool_lock = asyncio.Lock()
+        self._pool_available = asyncio.Event()
         self._closed = False
 
     def _spawn_worker(self) -> _WorkerHandle:
@@ -48,15 +49,15 @@ class WorkerPool:
         )
         return _WorkerHandle(proc=proc, cached_revisions=deque(maxlen=self._max_models_per_worker))
 
-    def _kill_worker(self, handle: _WorkerHandle) -> None:
-        """Stage-2 hard kill (Win32 TerminateProcess / POSIX SIGKILL) + verified reap."""
+    def _kill_worker(self, handle: _WorkerHandle) -> bool:
+        """Hard-kill a worker and report whether its process was actually reaped."""
         proc = handle.proc
         try:
             if proc.poll() is None:
                 proc.kill()
             proc.wait(timeout=2.0)
         except Exception as exc:
-            logger.warning("Error reaping worker pid=%s: %s", proc.pid, exc)
+            logger.error("Error reaping worker pid=%s: %s", proc.pid, exc)
         finally:
             for pipe in (proc.stdin, proc.stdout, proc.stderr):
                 if pipe is not None:
@@ -64,36 +65,41 @@ class WorkerPool:
                         pipe.close()
                     except Exception:
                         pass
-        assert proc.poll() is not None or True  # Confirmed reaped
+        reaped = proc.poll() is not None
+        if not reaped:
+            logger.critical("Worker pid=%s is still running after kill and wait.", proc.pid)
+        return reaped
 
     async def _acquire_worker(self, revision_id: str) -> _WorkerHandle:
-        async with self._pool_lock:
-            if self._closed:
-                raise CobraMCPError(ErrorCode.EXECUTION_WORKER_CRASHED, "WorkerPool is shut down.")
-            # Prune dead workers
-            self._workers = [w for w in self._workers if w.is_alive()]
+        while True:
+            async with self._pool_lock:
+                if self._closed:
+                    raise CobraMCPError(ErrorCode.EXECUTION_WORKER_CRASHED, "WorkerPool is shut down.")
+                self._workers = [w for w in self._workers if w.is_alive()]
 
-            # 1. Prefer idle worker with revision_id already cached (sticky routing)
-            for w in self._workers:
-                if not w.busy and revision_id in w.cached_revisions:
-                    w.busy = True
-                    return w
-            # 2. Any idle warm worker
-            for w in self._workers:
-                if not w.busy:
-                    w.busy = True
-                    return w
-            # 3. Spawn new worker up to pool_size
-            if len(self._workers) < self._pool_size:
-                w = self._spawn_worker()
-                w.busy = True
-                self._workers.append(w)
-                return w
+                # Prefer idle workers with this revision already cached.
+                for worker in self._workers:
+                    if not worker.busy and revision_id in worker.cached_revisions:
+                        worker.busy = True
+                        return worker
+                for worker in self._workers:
+                    if not worker.busy:
+                        worker.busy = True
+                        return worker
+                if len(self._workers) < self._pool_size:
+                    try:
+                        worker = self._spawn_worker()
+                    except Exception:
+                        self._pool_available.set()
+                        raise
+                    worker.busy = True
+                    self._workers.append(worker)
+                    return worker
 
-        raise CobraMCPError(
-            ErrorCode.EXECUTION_CONCURRENCY_LIMIT,
-            f"All {self._pool_size} worker processes are busy.",
-        )
+                # Clear while holding the same lock used by _release_worker so a
+                # release cannot be lost between checking capacity and waiting.
+                self._pool_available.clear()
+            await self._pool_available.wait()
 
     async def _release_worker(self, handle: _WorkerHandle, *, healthy: bool) -> None:
         async with self._pool_lock:
@@ -103,6 +109,7 @@ class WorkerPool:
                     self._workers.remove(handle)
             else:
                 handle.busy = False
+            self._pool_available.set()
 
     async def _send_and_read(
         self,
@@ -204,10 +211,7 @@ class WorkerPool:
         except asyncio.CancelledError:
             healthy = False
             logger.info("MCP cancellation received for op=%s rev=%s; terminating worker.", op, revision_id)
-            raise CobraMCPError(
-                ErrorCode.EXECUTION_CANCELLED,
-                f"Operation {op!r} was cancelled and worker process was terminated cleanly.",
-            )
+            raise
         except TimeoutError as exc:
             healthy = False
             raise CobraMCPError(
@@ -227,6 +231,7 @@ class WorkerPool:
     def shutdown_sync(self) -> None:
         """Terminate and reap all worker processes cleanly on server shutdown."""
         self._closed = True
+        self._pool_available.set()
         for w in list(self._workers):
             self._kill_worker(w)
         self._workers.clear()

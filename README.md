@@ -42,7 +42,7 @@ pip install cobra-mcp
 ### Optional Solver Extras
 
 ```bash
-# HiGHS LP/MILP solver (MIT license; faster on genome-scale FVA/deletions)
+# HiGHS LP/MILP solver via COBRApy's hybrid interface (includes OSQP)
 pip install "cobra-mcp[highs]"
 
 # Quadratic MOMA support (requires both OSQP and HiGHS for optlang hybrid QP)

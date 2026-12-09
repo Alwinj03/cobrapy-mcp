@@ -14,7 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PATCH (`0.1.X`)**: Bug fixes, security hardening, performance improvements,
   and dependency pin updates that preserve existing contracts.
 - **Tested Dependency Matrix**: Python `3.11`–`3.13`, `cobra>=0.32.1,<0.33`,
-  `optlang>=1.9.1,<2.0`, `mcp>=2.3.0,<3.0`, `swiglpk>=5.0.13,<5.1`.
+  `optlang>=1.9.1,<2.0`, `mcp>=2.3.0,<2.4.0`, `swiglpk>=5.0.13,<5.1`.
+
+## [Unreleased]
+
+### Fixed
+- Queue worker-pool requests when all workers are occupied; route default small-model FBA through the in-process lane.
+- Preserve `asyncio.CancelledError` while terminating and checking worker cleanup.
+- Make traversal checks recognize both slash styles and apply ADS/Windows device-name checks only on Windows.
+- Confirm worker reaping with `poll()` instead of an unconditional assertion.
+- Include OSQP with HiGHS so COBRApy can activate its verified `hybrid` solver interface.
+- Constrain the MCP SDK dependency to the verified 2.3 minor line.
 
 ## [0.1.0] - 2026-12-09
 

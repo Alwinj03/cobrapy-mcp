@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import os
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,27 @@ def test_bigg_redirect_handler_blocks_off_host_and_http_downgrade() -> None:
         orig_req, None, 302, "Found", {}, "https://bigg.ucsd.edu/static/models/iJO1366.xml.gz"
     )
     assert allowed is not None and allowed.full_url == "https://bigg.ucsd.edu/static/models/iJO1366.xml.gz"
+
+
+def test_colons_are_rejected_only_for_windows_ads(tmp_path: Path) -> None:
+    from cobra_mcp.security.path_guard import resolve_in_workspace
+
+    path = "model:v2.xml"
+    if os.name == "nt":
+        with pytest.raises(CobraMCPError) as exc:
+            resolve_in_workspace(path, [tmp_path], must_exist=False)
+        assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
+    else:
+        resolved = resolve_in_workspace(path, [tmp_path], must_exist=False)
+        assert resolved == tmp_path / path
+
+
+def test_windows_style_parent_traversal_is_rejected_on_every_platform(tmp_path: Path) -> None:
+    from cobra_mcp.security.path_guard import resolve_in_workspace
+
+    with pytest.raises(CobraMCPError) as exc:
+        resolve_in_workspace("..\\secret.xml", [tmp_path])
+    assert exc.value.code == ErrorCode.SECURITY_PATH_TRAVERSAL
 
 
 @pytest.mark.asyncio
@@ -344,7 +366,7 @@ async def test_cancellation_and_worker_cleanup() -> None:
         )
         await asyncio.sleep(0.05)
         task.cancel()
-        with pytest.raises((asyncio.CancelledError, CobraMCPError)):
+        with pytest.raises(asyncio.CancelledError):
             await task
     finally:
         state.shutdown()
