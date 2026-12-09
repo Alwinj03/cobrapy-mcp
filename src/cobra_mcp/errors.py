@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 
 class ErrorCode(StrEnum):
-    """All 44 normative error codes from PHASE2_ARCHITECTURE.md §5.2."""
+    """Error codes used throughout the public MCP interface."""
 
     # VALIDATION (8)
     VALIDATION_SCHEMA_ERROR = "VALIDATION_SCHEMA_ERROR"

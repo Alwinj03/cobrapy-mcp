@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for cobra-mcp Phase 4 verification."""
+"""Shared pytest fixtures for cobra-mcp."""
 
 from __future__ import annotations
 
