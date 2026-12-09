@@ -64,6 +64,7 @@ This audit intentionally attacks `cobra-mcp` v0.1.0 across **technical, security
 
 - Worker-pool requests now wait for a worker slot; a single-slot queue regression test covers four simultaneous submissions.
 - Default small-model FBA now qualifies for the in-process lane. Worker and in-process cancellation re-raise `asyncio.CancelledError`; tests cover both paths.
+- In-process FBA calls now share one dedicated solver thread, preventing native GLPK calls from overlapping or migrating across threads; queue wait is covered by `timeout_s`.
 - Path validation rejects parent traversal written with either slash style on every OS. ADS and reserved-device checks run only on Windows; path portability tests cover both rules.
 - Worker cleanup checks the post-`wait()` `poll()` result and reports an unreaped process instead of asserting an expression that is always true.
 - The `[highs]` extra now installs both `highspy` and `osqp`, matching the verified COBRApy `hybrid` interface. Optional HiGHS and quadratic MOMA tests run in a dedicated CI job.

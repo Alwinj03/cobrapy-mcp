@@ -228,3 +228,36 @@ def test_in_process_fba_propagates_asyncio_cancellation(monkeypatch: pytest.Monk
             release.set()
 
     asyncio.run(scenario())
+
+
+def test_in_process_fba_serializes_solver_calls_globally(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        active = 0
+        peak_active = 0
+        guard = threading.Lock()
+
+        from cobra_mcp.adapter import ops
+
+        def fake_solve(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            nonlocal active, peak_active
+            with guard:
+                active += 1
+                peak_active = max(peak_active, active)
+            threading.Event().wait(0.02)
+            with guard:
+                active -= 1
+            return {"objective_value": 1.0}
+
+        monkeypatch.setattr(ops, "op_run_fba", fake_solve)
+        first = SimpleNamespace(model=object())
+        second = SimpleNamespace(model=object())
+
+        results = await asyncio.gather(
+            in_process.run_in_process_fba(first, asyncio.Lock(), timeout_s=1.0),  # type: ignore[arg-type]
+            in_process.run_in_process_fba(second, asyncio.Lock(), timeout_s=1.0),  # type: ignore[arg-type]
+        )
+
+        assert results == [{"objective_value": 1.0}, {"objective_value": 1.0}]
+        assert peak_active == 1
+
+    asyncio.run(scenario())
