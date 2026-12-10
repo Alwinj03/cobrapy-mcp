@@ -15,6 +15,8 @@ from cobra_mcp.config import RuntimeConfig
 from cobra_mcp.errors import CobraMCPError, ErrorCode
 from cobra_mcp.executor import in_process, router
 from cobra_mcp.executor.worker_pool import WorkerPool, _WorkerHandle
+from cobra_mcp.services.app_state import AppState
+from cobra_mcp.transport.server import create_server
 
 
 class _Pipe:
@@ -159,6 +161,189 @@ def test_worker_kill_returns_false_when_reap_cannot_be_confirmed() -> None:
     pool = WorkerPool(pool_size=1)
     handle = _WorkerHandle(proc=_Process(dies_on_kill=False))  # type: ignore[arg-type]
     assert pool._kill_worker(handle) is False
+
+
+def test_prewarm_one_worker_and_keep_it_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=2)
+        handle = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+        monkeypatch.setattr(pool, "_spawn_worker", lambda: handle)
+
+        await pool.prewarm(1)
+
+        assert pool._workers == [handle]
+        assert handle.busy is False
+        assert handle.is_alive()
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
+def test_prewarm_multiple_workers_repeated_calls_and_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=3)
+        handles = [_WorkerHandle(proc=_Process()) for _ in range(3)]  # type: ignore[arg-type]
+        spawned: list[_WorkerHandle] = []
+
+        def spawn() -> _WorkerHandle:
+            handle = handles[len(spawned)]
+            spawned.append(handle)
+            return handle
+
+        monkeypatch.setattr(pool, "_spawn_worker", spawn)
+
+        await pool.prewarm(2)
+        await pool.prewarm(2)
+        await pool.prewarm(2)
+
+        assert len(pool._workers) == 3
+        assert len(spawned) == 3
+        assert all(not handle.busy for handle in pool._workers)
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
+def test_prewarm_zero_and_after_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=2)
+        spawn_count = 0
+
+        def spawn() -> _WorkerHandle:
+            nonlocal spawn_count
+            spawn_count += 1
+            return _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+
+        monkeypatch.setattr(pool, "_spawn_worker", spawn)
+        await pool.prewarm(0)
+        assert spawn_count == 0
+
+        pool.shutdown_sync()
+        await pool.prewarm(2)
+        assert spawn_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_during_prewarm_spawn_cleans_new_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=1)
+        handle = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+
+        def spawn_during_shutdown() -> _WorkerHandle:
+            pool.shutdown_sync()
+            return handle
+
+        monkeypatch.setattr(pool, "_spawn_worker", spawn_during_shutdown)
+        await pool.prewarm(1)
+
+        assert pool._workers == []
+        assert handle.proc.poll() is not None
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_during_acquisition_spawn_releases_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=1)
+        handle = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+
+        def spawn_during_shutdown() -> _WorkerHandle:
+            pool.shutdown_sync()
+            return handle
+
+        monkeypatch.setattr(pool, "_spawn_worker", spawn_during_shutdown)
+
+        with pytest.raises(CobraMCPError) as exc:
+            await pool._acquire_worker("rev", timeout_s=1.0)
+
+        assert exc.value.code == ErrorCode.EXECUTION_WORKER_CRASHED
+        assert pool._workers == []
+        assert handle.proc.poll() is not None
+
+    asyncio.run(scenario())
+
+
+def test_prewarm_removes_dead_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=2)
+        dead = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+        dead.proc.alive = False
+        pool._workers.append(dead)
+        replacement = _WorkerHandle(proc=_Process())  # type: ignore[arg-type]
+        monkeypatch.setattr(pool, "_spawn_worker", lambda: replacement)
+
+        await pool.prewarm(1)
+
+        assert pool._workers == [replacement]
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
+def test_prewarmed_worker_supports_acquisition(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        pool = WorkerPool(pool_size=1)
+        handle = _WorkerHandle(proc=_Process(), busy=False)  # type: ignore[arg-type]
+        monkeypatch.setattr(pool, "_spawn_worker", lambda: handle)
+        await pool.prewarm(1)
+
+        acquired = await pool._acquire_worker("rev", timeout_s=1.0)
+
+        assert acquired is handle
+        assert acquired.busy is True
+        await pool._release_worker(acquired, healthy=True)
+        assert acquired.busy is False
+        pool.shutdown_sync()
+
+    asyncio.run(scenario())
+
+
+def test_hybrid_executor_prewarm_forwards_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        config = RuntimeConfig(prewarm_workers=2)
+        revision_store = SimpleNamespace()
+        executor = router.HybridExecutor(config, revision_store)  # type: ignore[arg-type]
+        prewarm = AsyncMock()
+        monkeypatch.setattr(executor._pool, "prewarm", prewarm)
+
+        await executor.prewarm(2)
+
+        prewarm.assert_awaited_once_with(2)
+        executor.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_app_state_prewarm_uses_configured_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        state = AppState(RuntimeConfig(prewarm_workers=2))
+        prewarm = AsyncMock()
+        monkeypatch.setattr(state.executor, "prewarm", prewarm)
+
+        await state.prewarm()
+
+        prewarm.assert_awaited_once_with(2)
+        state.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_server_lifespan_prewarms_before_accepting_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        config = RuntimeConfig(prewarm_workers=1)
+        server, state = create_server(config)
+        prewarm = AsyncMock()
+        shutdown_async = AsyncMock()
+        monkeypatch.setattr(state, "prewarm", prewarm)
+        monkeypatch.setattr(state, "shutdown_async", shutdown_async)
+
+        async with server._lowlevel_server.lifespan(server):
+            prewarm.assert_awaited_once_with()
+
+        shutdown_async.assert_awaited_once_with()
+
+    asyncio.run(scenario())
 
 
 def test_default_fba_uses_fast_lane(monkeypatch: pytest.MonkeyPatch) -> None:

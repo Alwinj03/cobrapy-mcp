@@ -19,9 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
 ### Fixed
 - Queue worker-pool requests when all workers are occupied; route default small-model FBA through the in-process lane.
 - Serialize in-process FBA on a dedicated solver thread and include its queue wait in the timeout budget.
+- Synchronize worker shutdown with prewarming and acquisition to prevent orphan worker processes.
 - Preserve `asyncio.CancelledError` while terminating and checking worker cleanup.
 - Make traversal checks recognize both slash styles and apply ADS/Windows device-name checks only on Windows.
 - Confirm worker reaping with `poll()` instead of an unconditional assertion.

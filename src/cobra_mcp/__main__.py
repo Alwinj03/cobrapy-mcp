@@ -39,6 +39,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--allowed-hosts", default="", help="Comma-separated allowed Host headers for HTTP.")
     parser.add_argument("--allowed-origins", default="", help="Comma-separated allowed Origin headers for HTTP.")
     parser.add_argument("--log-level", default=None, help="Stderr log level (DEBUG, INFO, WARNING, ERROR).")
+    parser.add_argument(
+        "--prewarm-workers",
+        type=int,
+        default=None,
+        help="Number of idle worker processes to start before accepting requests (default: 0).",
+    )
     return parser.parse_args(argv)
 
 
@@ -63,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg.allowed_origins = [o.strip() for o in args.allowed_origins.split(",") if o.strip()]
     if args.log_level:
         cfg.log_level = args.log_level.upper()
+    if args.prewarm_workers is not None:
+        cfg.prewarm_workers = args.prewarm_workers
+        cfg.__post_init__()
 
     # Configure stderr-only structured logging BEFORE touching anything else
     configure_stderr_logging(cfg.log_level)

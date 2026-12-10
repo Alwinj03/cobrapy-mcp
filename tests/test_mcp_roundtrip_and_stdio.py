@@ -132,7 +132,7 @@ def test_real_stdio_subprocess_roundtrip_and_stdout_purity(tmp_path: Path) -> No
             {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "pytest-stdio", "version": "0.1.0"},
+                "clientInfo": {"name": "pytest-stdio", "version": "0.1.1"},
             },
             timeout=20.0,
         )

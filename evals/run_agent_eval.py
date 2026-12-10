@@ -1,17 +1,17 @@
-"""Phase 4 Agent Eval Harness: 18 scripted tasks across 2 models (>=5 runs/task) vs gem-mcp baseline.
+"""Deterministic regression evaluation: 18 scripted tasks across 2 bundled models.
 
 Separates:
 - Shared-subset tasks (9 tasks): capabilities present in both cobra-mcp and Phase 0's best competitor
-  (praneeshlabs/gem-mcp, verified commit inspected in Phase 0).
+  (praneeshlabs/gem-mcp, from prior source inspection).
 - Capability-gap tasks (9 tasks): capabilities unique to cobra-mcp (counterfactual diagnosis,
   transactional batch rollback, flux-run comparison, provenance replay verification, genome-scale
   32 KiB wire budgeting, model QC, production envelope, flux sampling, double-KO screen).
 
-Note on competitor measurements:
-- `cobra-mcp` numbers are MEASURED LIVE on the real MCPServer + AppState in-process.
-- `gem-mcp` baseline numbers are MODELED from the verified Phase 0 source inspection of
-  praneeshlabs/gem-mcp (unbounded dict dumps, mutable session state, separate per-edit tools,
-  no counterfactual diagnostics/replay/QC/sampling) and explicitly labeled as MODELED_FROM_PHASE0_SOURCE.
+These calls are scripted directly through AppState. They do not use an LLM to select MCP tools
+and are not an independent LLM-agent evaluation.
+
+Competitor values in this report are MODELED FROM A PRIOR SOURCE INSPECTION. They are estimates,
+not measured gem-mcp performance or output-size values.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import statistics
 import time
 from dataclasses import dataclass
@@ -206,7 +207,31 @@ TASKS: list[TaskSpec] = [
 ]
 
 
-async def run_eval(runs_per_task: int = 5) -> dict[str, Any]:
+def get_eval_repeats() -> int:
+    """Return deterministic regression-test repetitions from the shared environment setting."""
+    raw = os.getenv("COBRA_MCP_EVAL_REPEATS", "1").strip()
+    try:
+        repeats = int(raw)
+    except ValueError as exc:
+        raise ValueError("COBRA_MCP_EVAL_REPEATS must be a positive integer") from exc
+    if repeats < 1:
+        raise ValueError("COBRA_MCP_EVAL_REPEATS must be a positive integer")
+    return repeats
+
+
+async def run_eval(repeats: int | None = None, runs_per_task: int | None = None) -> dict[str, Any]:
+    """Run each regression task deterministically `repeats` times.
+
+    `runs_per_task` remains a backward-compatible alias.
+    """
+    if repeats is not None and runs_per_task is not None:
+        raise ValueError("Pass either repeats or runs_per_task, not both")
+    if runs_per_task is not None:
+        repeats = runs_per_task
+    if repeats is None:
+        repeats = get_eval_repeats()
+    if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats < 1:
+        raise ValueError("repeats must be a positive integer")
     state = AppState(RuntimeConfig(allow_network=False))
     try:
         tb_rev = (await state.load_bundled("textbook"))["revision_id"]
@@ -219,7 +244,7 @@ async def run_eval(runs_per_task: int = 5) -> dict[str, Any]:
             calls_list: list[int] = []
             tokens_list: list[int] = []
             passes = 0
-            for _ in range(runs_per_task):
+            for _ in range(repeats):
                 t0 = time.perf_counter()
                 ok, calls, toks = await t.runner(state, rev_map[t.model])
                 dt = time.perf_counter() - t0
@@ -234,8 +259,9 @@ async def run_eval(runs_per_task: int = 5) -> dict[str, Any]:
                     "category": t.category,
                     "model": t.model,
                     "description": t.description,
-                    "pass_rate": passes / runs_per_task,
-                    "runs": runs_per_task,
+                    "pass_rate": passes / repeats,
+                    "runs": repeats,
+                    "repeats": repeats,
                     "cobra_mcp_calls": calls_list[0],
                     "cobra_mcp_tokens_mean": round(statistics.mean(tokens_list), 1),
                     "cobra_mcp_tokens_std": round(statistics.stdev(tokens_list), 1) if len(tokens_list) > 1 else 0.0,
@@ -247,11 +273,11 @@ async def run_eval(runs_per_task: int = 5) -> dict[str, Any]:
                     "notes": t.gem_mcp_notes,
                 }
             )
-        return {"runs_per_task": runs_per_task, "tasks": rows}
+        return {"repeats": repeats, "runs_per_task": repeats, "tasks": rows}
     finally:
         state.shutdown()
 
 
 if __name__ == "__main__":
-    report = asyncio.run(run_eval(runs_per_task=5))
+    report = asyncio.run(run_eval())
     print(json.dumps(report, indent=2))

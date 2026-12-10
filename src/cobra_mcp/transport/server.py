@@ -28,6 +28,7 @@ def create_server(config: Optional[RuntimeConfig] = None) -> tuple[MCPServer, Ap
     async def _lifespan(_srv: MCPServer) -> AsyncIterator[dict[str, object]]:
         logger.info("cobra-mcp %s starting (default_solver=%s)", __version__, cfg.default_solver)
         try:
+            await state.prewarm()
             yield {"state": state}
         finally:
             logger.info("cobra-mcp shutting down worker pool...")

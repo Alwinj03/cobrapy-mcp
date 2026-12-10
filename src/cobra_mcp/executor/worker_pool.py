@@ -49,6 +49,48 @@ class WorkerPool:
         )
         return _WorkerHandle(proc=proc, cached_revisions=deque(maxlen=self._max_models_per_worker))
 
+    async def prewarm(self, count: int = 1) -> None:
+        """Spawn up to count idle workers, without changing pool capacity or worker state."""
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise ValueError("prewarm worker count must be an integer")
+        if count < 0:
+            raise ValueError("prewarm worker count must be non-negative")
+        if self._closed or count == 0:
+            return
+
+        async with self._pool_lock:
+            if self._closed:
+                return
+
+            alive: list[_WorkerHandle] = []
+            dead: list[_WorkerHandle] = []
+            for handle in self._workers:
+                if handle.is_alive():
+                    alive.append(handle)
+                else:
+                    dead.append(handle)
+            self._workers = alive
+
+            capacity = max(0, self._pool_size - len(alive))
+            spawn_count = min(count, capacity)
+            try:
+                for _ in range(spawn_count):
+                    handle = self._spawn_worker()
+                    handle.busy = False
+                    self._workers.append(handle)
+                    if self._closed:
+                        if handle in self._workers:
+                            self._workers.remove(handle)
+                        await asyncio.to_thread(self._kill_worker, handle)
+                        break
+            except BaseException:
+                if dead:
+                    await asyncio.gather(*(asyncio.to_thread(self._kill_worker, handle) for handle in dead))
+                raise
+
+        if dead:
+            await asyncio.gather(*(asyncio.to_thread(self._kill_worker, handle) for handle in dead))
+
     def _kill_worker(self, handle: _WorkerHandle) -> bool:
         """Hard-kill a worker and report whether its process was actually reaped."""
         proc = handle.proc
@@ -99,6 +141,10 @@ class WorkerPool:
                         raise RuntimeError("Worker semaphore and pool state diverged.")
                     worker = self._spawn_worker()
                     self._workers.append(worker)
+                    if self._closed:
+                        self._workers.remove(worker)
+                        await asyncio.to_thread(self._kill_worker, worker)
+                        raise CobraMCPError(ErrorCode.EXECUTION_WORKER_CRASHED, "WorkerPool is shut down.")
                 worker.busy = True
                 return worker
         except BaseException:
@@ -261,6 +307,8 @@ class WorkerPool:
 
     def shutdown_sync(self) -> None:
         """Terminate and reap all worker processes cleanly on server shutdown."""
+        if self._closed:
+            return
         self._closed = True
         for w in list(self._workers):
             self._kill_worker(w)
@@ -268,7 +316,11 @@ class WorkerPool:
 
     async def shutdown(self) -> None:
         """Async shutdown variant that keeps process waits off the event loop."""
-        self._closed = True
-        workers = list(self._workers)
-        self._workers.clear()
+        async with self._pool_lock:
+            if self._closed:
+                workers = []
+            else:
+                self._closed = True
+                workers = list(self._workers)
+                self._workers.clear()
         await asyncio.gather(*(asyncio.to_thread(self._kill_worker, w) for w in workers))

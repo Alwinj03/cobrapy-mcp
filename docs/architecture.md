@@ -5,7 +5,7 @@ cobra-mcp exposes COBRApy modeling operations through the Model Context Protocol
 - **MCP surface** — tools/, resources/, and prompts/ register callable tools, artifact resources, and workflow prompts.
 - **Application services and stores** — services/app_state.py coordinates requests; store/ manages immutable model revisions, analysis runs, and optional disk persistence.
 - **Model operations** — adapter/ applies edits and runs COBRApy analyses with consistent solver-status handling.
-- **Execution** — executor/ routes work between the in-process path and isolated worker processes. Workers communicate with the parent over newline-delimited JSON.
+- **Execution** — executor/ routes work between the in-process path and isolated worker processes. Workers communicate with the parent over newline-delimited JSON. Worker processes are spawned lazily by default; optional startup prewarming creates idle processes within the configured pool capacity.
 - **Input, output, and security** — io/ loads and exports models; security/ enforces workspace, network, and XML boundaries; transport/ applies response-size limits and configures MCP transports.
 - **Reproducibility** — provenance/ generates replay scripts and checks their results against recorded invariants.
 

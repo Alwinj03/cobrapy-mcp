@@ -62,3 +62,6 @@ class HybridExecutor:
 
     async def shutdown_async(self) -> None:
         await self._pool.shutdown()
+
+    async def prewarm(self, count: int = 1) -> None:
+        await self._pool.prewarm(count)

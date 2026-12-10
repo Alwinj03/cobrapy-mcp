@@ -55,6 +55,10 @@ class AppState:
     async def shutdown_async(self) -> None:
         await self.executor.shutdown_async()
 
+    async def prewarm(self) -> None:
+        if self.config.prewarm_workers > 0:
+            await self.executor.prewarm(self.config.prewarm_workers)
+
     # ---- Lifecycle & I/O ----
 
     async def load_bundled(self, model_name: str, *, solver: str = "glpk") -> dict[str, Any]:

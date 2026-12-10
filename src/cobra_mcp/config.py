@@ -53,6 +53,7 @@ class RuntimeConfig:
 
     # Hybrid execution & worker pool
     worker_pool_size: int = field(default_factory=lambda: min(4, max(1, (os.cpu_count() or 2) - 1)))
+    prewarm_workers: int = 0
     max_models_per_worker: int = 8
     max_entities_per_worker: int = 40_000
     in_process_entity_limit: int = 5_000
@@ -69,6 +70,14 @@ class RuntimeConfig:
 
     # Logging
     log_level: str = "INFO"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.prewarm_workers, bool) or not isinstance(self.prewarm_workers, int):
+            raise ValueError("prewarm_workers must be a non-negative integer")
+        if self.prewarm_workers < 0:
+            raise ValueError("prewarm_workers must be a non-negative integer")
+        if self.prewarm_workers > self.worker_pool_size:
+            raise ValueError("prewarm_workers cannot exceed worker_pool_size")
 
     @classmethod
     def from_env(cls) -> "RuntimeConfig":
@@ -89,6 +98,7 @@ class RuntimeConfig:
                 "COBRA_MCP_WORKER_POOL_SIZE",
                 min(4, max(1, (os.cpu_count() or 2) - 1)),
             ),
+            prewarm_workers=_env_int("COBRA_MCP_PREWARM_WORKERS", 0),
             http_host=os.getenv("COBRA_MCP_HTTP_HOST", "127.0.0.1"),
             http_port=_env_int("COBRA_MCP_HTTP_PORT", 8000),
             allow_non_localhost_http=_env_bool("COBRA_MCP_ALLOW_NON_LOCALHOST_HTTP", False),

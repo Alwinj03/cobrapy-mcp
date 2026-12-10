@@ -46,7 +46,7 @@ def fetch_bigg_model_bytes(
     # Always enforce the hardcoded BiGG HTTPS host allowlist (never trust caller-supplied base_url)
     validate_bigg_url(url, allow_network=allow_network)
 
-    req = urllib.request.Request(url, headers={"User-Agent": "cobra-mcp/0.1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "cobra-mcp/0.1.1"})
     opener = urllib.request.build_opener(_PinnedBiGGRedirectHandler())
     try:
         with opener.open(req, timeout=timeout_s) as resp:

@@ -26,9 +26,23 @@ from cobra_mcp.store.canonical import canonicalize_model
 from cobra_mcp.store.disk_store import DiskStore
 from cobra_mcp.transport.budget import build_budgeted_error, build_budgeted_result
 from cobra_mcp.transport.http_security import build_http_security_settings
+from cobra_mcp.__main__ import _parse_args
 
 
 # ---- Unit tests: errors, canonical hashing, disk store, HTTP security, budgeting ----
+
+
+def test_prewarm_workers_config_validation() -> None:
+    assert RuntimeConfig(prewarm_workers=0).prewarm_workers == 0
+    with pytest.raises(ValueError):
+        RuntimeConfig(prewarm_workers=-1)
+    with pytest.raises(ValueError):
+        RuntimeConfig(worker_pool_size=1, prewarm_workers=2)
+
+
+def test_prewarm_workers_cli_parsing() -> None:
+    args = _parse_args(["--prewarm-workers", "2"])
+    assert args.prewarm_workers == 2
 
 
 def test_error_taxonomy_complete_and_envelope() -> None:
@@ -55,6 +69,18 @@ def test_canonical_hash_determinism_and_metadata_exclusion() -> None:
     # Mathematical change MUST change hash
     m2.reactions.get_by_id("EX_o2_e").lower_bound = 0.0
     assert canonicalize_model(m1).sha256 != canonicalize_model(m2).sha256
+
+
+def test_canonical_hash_uses_twelve_decimal_precision() -> None:
+    m1 = load_model("textbook")
+    below_precision = m1.copy()
+    above_precision = m1.copy()
+    below_precision.reactions.get_by_id("EX_o2_e").lower_bound -= 1e-13
+    above_precision.reactions.get_by_id("EX_o2_e").lower_bound -= 1e-11
+
+    base = canonicalize_model(m1)
+    assert canonicalize_model(below_precision).sha256 == base.sha256
+    assert canonicalize_model(above_precision).sha256 != base.sha256
 
 
 def test_disk_store_json_only_and_recovery(tmp_path: Path) -> None:
